@@ -20,6 +20,10 @@ encrypt = ["dep:chacha20poly1305"]
 [dependencies]
 chacha20poly1305 = { version = "0.10", optional = true, default-features = false, features = ["alloc"] }
 
+[[bench]]
+name = "year"
+harness = false
+
 [profile.release]
 lto = true
 codegen-units = 1
