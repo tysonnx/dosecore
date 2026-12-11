@@ -57,7 +57,8 @@ cargo bench
 the demo prints the next 7 days, missed doses, vial runout, next site and an
 ascii sparkline of the levels.
 
-web demo (needs the wasm32 target and wasm-bindgen-cli at the same version as
+the web demo is live at https://tysonnx.github.io/dosecore/ (ci rebuilds it
+on every push to main). to run it locally (needs the wasm32 target and wasm-bindgen-cli at the same version as
 in Cargo.lock):
 
 ```
