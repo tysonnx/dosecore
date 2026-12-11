@@ -6,7 +6,7 @@ description = "offline dose tracking logic: schedules, vials, sites, level estim
 license = "MIT"
 
 [lib]
-crate-type = ["lib"]
+crate-type = ["lib", "cdylib", "staticlib"]
 
 [[bin]]
 name = "dosecore-demo"
@@ -16,9 +16,12 @@ path = "src/main.rs"
 default = []
 # encrypted export files (chacha20-poly1305)
 encrypt = ["dep:chacha20poly1305"]
+# wasm-bindgen exports for the browser
+wasm = ["dep:wasm-bindgen"]
 
 [dependencies]
 chacha20poly1305 = { version = "0.10", optional = true, default-features = false, features = ["alloc"] }
+wasm-bindgen = { version = "0.2", optional = true }
 
 [[bench]]
 name = "year"

@@ -152,6 +152,29 @@ pub fn sparkline(values: &[f64], width: usize, top: f64) -> String {
         .collect()
 }
 
+/// estimated levels for one protocol: logged doses up to `now`, then the
+/// scheduled doses after it as if they get taken.
+pub fn level_values(
+    p: &Protocol,
+    events: &[Event],
+    now: i64,
+    from: i64,
+    to: i64,
+    step: i64,
+) -> Vec<f64> {
+    let mut doses: Vec<DoseEvent> = store::dose_events(events, &p.compound)
+        .into_iter()
+        .filter(|d| d.at <= now)
+        .collect();
+    doses.extend(
+        p.schedule
+            .due_between(now + 1, to + 1)
+            .into_iter()
+            .map(|at| DoseEvent { at, mg: p.dose_mg }),
+    );
+    p.model.curve_values(&doses, from, to, step)
+}
+
 /// the whole demo report for `now`, built from the sample log text.
 pub fn report(now: i64) -> String {
     report_from_log(&sample_log(now), &sample_protocols(now), now)
@@ -305,16 +328,8 @@ pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> Stri
     );
     let _ = writeln!(o, "  {DISCLAIMER}");
     for p in protocols {
-        let mut doses = store::dose_events(ev, &p.compound);
-        let current = p.model.amount_at(&doses, now);
-        for t in p.schedule.due_between(now, to) {
-            doses.push(DoseEvent {
-                at: t,
-                mg: p.dose_mg,
-            });
-        }
-        let curve = p.model.curve(&doses, from, to, HOUR);
-        let values: Vec<f64> = curve.iter().map(|pt| pt.amount).collect();
+        let current = p.model.amount_at(&store::dose_events(ev, &p.compound), now);
+        let values = level_values(p, ev, now, from, to, HOUR);
         let top = values.iter().cloned().fold(0.0, f64::max);
         let _ = writeln!(
             o,
