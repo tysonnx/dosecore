@@ -455,3 +455,115 @@ x dose compound=a mg=1
         assert_eq!(log.sore.len(), 1);
     }
 }
+
+/// encrypted export. file layout: magic (8 bytes) | nonce (12) | ciphertext.
+/// the caller brings the 32 byte key and a fresh random nonce, so the library
+/// stays free of os calls. never reuse a nonce with the same key.
+#[cfg(feature = "encrypt")]
+pub mod crypto {
+    use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+    use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+
+    pub const MAGIC: &[u8; 8] = b"DOSECR01";
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum CryptoError {
+        TooShort,
+        BadMagic,
+        /// wrong key or the file was changed
+        Rejected,
+        NotUtf8,
+    }
+
+    impl std::fmt::Display for CryptoError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(match self {
+                CryptoError::TooShort => "file is too short",
+                CryptoError::BadMagic => "not a dosecore export",
+                CryptoError::Rejected => "wrong key or damaged file",
+                CryptoError::NotUtf8 => "decrypted data is not text",
+            })
+        }
+    }
+
+    impl std::error::Error for CryptoError {}
+
+    pub fn encrypt_export(text: &str, key: &[u8; 32], nonce: &[u8; 12]) -> Vec<u8> {
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+        let ct = cipher
+            .encrypt(
+                Nonce::from_slice(nonce),
+                Payload {
+                    msg: text.as_bytes(),
+                    aad: MAGIC,
+                },
+            )
+            .expect("chacha20poly1305 encrypt has no failure case for in-memory data");
+        let mut out = Vec::with_capacity(MAGIC.len() + nonce.len() + ct.len());
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(nonce);
+        out.extend_from_slice(&ct);
+        out
+    }
+
+    pub fn decrypt_export(data: &[u8], key: &[u8; 32]) -> Result<String, CryptoError> {
+        // magic + nonce + 16 byte tag
+        if data.len() < MAGIC.len() + 12 + 16 {
+            return Err(CryptoError::TooShort);
+        }
+        let (magic, rest) = data.split_at(MAGIC.len());
+        if magic != MAGIC {
+            return Err(CryptoError::BadMagic);
+        }
+        let (nonce, ct) = rest.split_at(12);
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+        let plain = cipher
+            .decrypt(
+                Nonce::from_slice(nonce),
+                Payload {
+                    msg: ct,
+                    aad: MAGIC,
+                },
+            )
+            .map_err(|_| CryptoError::Rejected)?;
+        String::from_utf8(plain).map_err(|_| CryptoError::NotUtf8)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const KEY: [u8; 32] = [7; 32];
+        const NONCE: [u8; 12] = [1; 12];
+
+        #[test]
+        fn roundtrip() {
+            let text = "# dosecore log v1\n100 note text=hi\n";
+            let enc = encrypt_export(text, &KEY, &NONCE);
+            assert!(enc.starts_with(MAGIC));
+            assert!(!enc.windows(4).any(|w| w == b"note"));
+            assert_eq!(decrypt_export(&enc, &KEY).unwrap(), text);
+        }
+
+        #[test]
+        fn empty_text() {
+            let enc = encrypt_export("", &KEY, &NONCE);
+            assert_eq!(decrypt_export(&enc, &KEY).unwrap(), "");
+        }
+
+        #[test]
+        fn wrong_key_and_tampering() {
+            let mut enc = encrypt_export("secret", &KEY, &NONCE);
+            assert_eq!(decrypt_export(&enc, &[8; 32]), Err(CryptoError::Rejected));
+            let last = enc.len() - 1;
+            enc[last] ^= 1;
+            assert_eq!(decrypt_export(&enc, &KEY), Err(CryptoError::Rejected));
+        }
+
+        #[test]
+        fn junk_input() {
+            assert_eq!(decrypt_export(b"", &KEY), Err(CryptoError::TooShort));
+            assert_eq!(decrypt_export(&[0; 64], &KEY), Err(CryptoError::BadMagic));
+        }
+    }
+}
