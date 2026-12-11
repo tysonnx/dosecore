@@ -3,10 +3,10 @@
 
 use crate::levels::{DoseEvent, Model, DISCLAIMER};
 use crate::schedule::{Cycle, Interval, Schedule, MON};
-use crate::sites::{RestRules, Site, SiteLog};
-use crate::store::{self, Event};
+use crate::sites::{RestRules, Site, SiteLog, SiteStatus};
+use crate::store::{self, Event, LineError, Parsed};
 use crate::time::{fmt_date, fmt_datetime, weekday, DAY, HOUR};
-use crate::vial::{ml_to_units, Compound};
+use crate::vial::{ml_to_units, Compound, CompoundDose, Vial};
 use std::fmt::Write;
 
 #[derive(Debug, Clone)]
@@ -174,44 +174,161 @@ pub fn report(now: i64) -> String {
     report_from_log(&sample_log(now), &sample_protocols(now), now)
 }
 
-pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> String {
-    let parsed = store::parse(log_text);
-    let ev = &parsed.events;
-    let mut o = String::new();
-    let _ = writeln!(o, "dosecore demo, now {} utc", fmt_datetime(now, 0));
-    let _ = writeln!(
-        o,
-        "loaded {} events, {} bad lines skipped",
-        ev.len(),
-        parsed.errors.len()
-    );
+/// one dose due soon. ml is set when the vial for its lot is known;
+/// parts only for blends.
+#[derive(Debug, Clone)]
+pub struct Upcoming {
+    pub at: i64,
+    pub compound: String,
+    pub mg: f64,
+    pub ml: Option<f64>,
+    pub parts: Vec<CompoundDose>,
+}
 
-    let _ = writeln!(o, "\nnext 7 days");
+/// adherence over the last 14 days, missed doses in that window
+#[derive(Debug, Clone)]
+pub struct Adherence {
+    pub compound: String,
+    pub percent: Option<f64>,
+    pub missed: Vec<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct VialRow {
+    pub compound: String,
+    pub lot: String,
+    pub vial: Option<Vial>,
+    pub dose_ml: Option<f64>,
+    pub doses_left: u32,
+    pub runout: Option<i64>,
+    pub reorder: Option<i64>,
+}
+
+/// everything the report shows, as data. the web page renders this.
+#[derive(Debug, Clone)]
+pub struct Summary {
+    pub now: i64,
+    pub events: usize,
+    pub errors: Vec<LineError>,
+    pub upcoming: Vec<Upcoming>,
+    pub adherence: Vec<Adherence>,
+    pub vials: Vec<VialRow>,
+    pub next_site: Option<Site>,
+    pub sites: Vec<SiteStatus>,
+}
+
+pub fn summarize(parsed: &Parsed, protocols: &[Protocol], now: i64) -> Summary {
+    let ev = &parsed.events;
+
     let mut upcoming = Vec::new();
     for p in protocols {
-        for t in p.schedule.due_between(now, now + 7 * DAY) {
-            upcoming.push((t, p));
-        }
-    }
-    upcoming.sort_by_key(|(t, _)| *t);
-    for (t, p) in &upcoming {
         let vial = store::vial_state(ev, &p.lot);
         let draw = vial.as_ref().and_then(|v| {
             v.ml_for_compound_mg(&p.compound, p.dose_mg)
                 .map(|ml| (v, ml))
         });
+        for at in p.schedule.due_between(now, now + 7 * DAY) {
+            upcoming.push(Upcoming {
+                at,
+                compound: p.compound.clone(),
+                mg: p.dose_mg,
+                ml: draw.map(|(_, ml)| ml),
+                parts: match draw {
+                    Some((v, ml)) if v.compounds.len() > 1 => v.per_compound(ml),
+                    _ => Vec::new(),
+                },
+            });
+        }
+    }
+    upcoming.sort_by_key(|u| u.at);
+
+    let adherence = protocols
+        .iter()
+        .map(|p| {
+            let logs = store::dose_times(ev, &p.compound);
+            Adherence {
+                compound: p.compound.clone(),
+                percent: p
+                    .schedule
+                    .adherence(&logs, now - 14 * DAY, now - GRACE, GRACE),
+                missed: p
+                    .schedule
+                    .missed(&logs, now, GRACE)
+                    .into_iter()
+                    .filter(|t| *t >= now - 14 * DAY)
+                    .collect(),
+            }
+        })
+        .collect();
+
+    let vials = protocols
+        .iter()
+        .map(|p| {
+            let vial = store::vial_state(ev, &p.lot);
+            let dose_ml = vial
+                .as_ref()
+                .and_then(|v| v.ml_for_compound_mg(&p.compound, p.dose_mg));
+            let (doses_left, runout, reorder) = match (&vial, dose_ml) {
+                (Some(v), Some(ml)) => (
+                    v.doses_left(ml),
+                    v.runout(&p.schedule, ml, now),
+                    v.reorder_at(&p.schedule, ml, now, REORDER_LEAD_DAYS),
+                ),
+                _ => (0, None, None),
+            };
+            VialRow {
+                compound: p.compound.clone(),
+                lot: p.lot.clone(),
+                vial,
+                dose_ml,
+                doses_left,
+                runout,
+                reorder,
+            }
+        })
+        .collect();
+
+    let rules = RestRules::default();
+    let sites = store::site_log(ev);
+    Summary {
+        now,
+        events: ev.len(),
+        errors: parsed.errors.clone(),
+        upcoming,
+        adherence,
+        vials,
+        next_site: sites.suggest_next(now, &rules),
+        sites: sites.status(now, &rules),
+    }
+}
+
+pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> String {
+    let parsed = store::parse(log_text);
+    let ev = &parsed.events;
+    let s = summarize(&parsed, protocols, now);
+    let mut o = String::new();
+    let _ = writeln!(o, "dosecore demo, now {} utc", fmt_datetime(now, 0));
+    let _ = writeln!(
+        o,
+        "loaded {} events, {} bad lines skipped",
+        s.events,
+        s.errors.len()
+    );
+
+    let _ = writeln!(o, "\nnext 7 days");
+    for u in &s.upcoming {
         let _ = write!(
             o,
             "  {}  {:<12} {:>5} mg",
-            fmt_datetime(*t, 0),
-            p.compound,
-            p.dose_mg
+            fmt_datetime(u.at, 0),
+            u.compound,
+            u.mg
         );
-        if let Some((v, ml)) = draw {
+        if let Some(ml) = u.ml {
             let _ = write!(o, "  {ml:.2} ml = {:.0} units", ml_to_units(ml));
-            if v.compounds.len() > 1 {
-                let parts: Vec<String> = v
-                    .per_compound(ml)
+            if !u.parts.is_empty() {
+                let parts: Vec<String> = u
+                    .parts
                     .iter()
                     .map(|c| format!("{} {:.2} mg", c.name, c.mg))
                     .collect();
@@ -220,85 +337,70 @@ pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> Stri
         }
         o.push('\n');
     }
-    if upcoming.is_empty() {
+    if s.upcoming.is_empty() {
         let _ = writeln!(o, "  nothing due");
     }
 
     let _ = writeln!(o, "\nlast 14 days");
-    for p in protocols {
-        let logs = store::dose_times(ev, &p.compound);
-        let missed: Vec<String> = p
-            .schedule
-            .missed(&logs, now, GRACE)
-            .into_iter()
-            .filter(|t| *t >= now - 14 * DAY)
-            .map(|t| fmt_date(t, 0))
-            .collect();
-        let adh = p
-            .schedule
-            .adherence(&logs, now - 14 * DAY, now - GRACE, GRACE)
-            .map_or("n/a".to_string(), |a| format!("{a:.0}%"));
+    for a in &s.adherence {
+        let adh = a.percent.map_or("n/a".to_string(), |p| format!("{p:.0}%"));
+        let missed = if a.missed.is_empty() {
+            "none".to_string()
+        } else {
+            let days: Vec<String> = a.missed.iter().map(|t| fmt_date(*t, 0)).collect();
+            days.join(", ")
+        };
         let _ = writeln!(
             o,
             "  {:<12} adherence {:>4}  missed: {}",
-            p.compound,
-            adh,
-            if missed.is_empty() {
-                "none".to_string()
-            } else {
-                missed.join(", ")
-            }
+            a.compound, adh, missed
         );
     }
 
     let _ = writeln!(o, "\nvials");
-    for p in protocols {
-        let Some(v) = store::vial_state(ev, &p.lot) else {
-            let _ = writeln!(o, "  {:<12} no vial for lot {}", p.compound, p.lot);
+    for r in &s.vials {
+        let Some(v) = &r.vial else {
+            let _ = writeln!(o, "  {:<12} no vial for lot {}", r.compound, r.lot);
             continue;
         };
-        let Some(ml) = v.ml_for_compound_mg(&p.compound, p.dose_mg) else {
+        if r.dose_ml.is_none() {
             continue;
-        };
-        let runout = v.runout(&p.schedule, ml, now);
-        let reorder = v.reorder_at(&p.schedule, ml, now, REORDER_LEAD_DAYS);
+        }
         let _ = write!(
             o,
             "  {:<12} lot {}  {:.2} ml left, {} dose{}",
-            p.compound,
+            r.compound,
             v.lot,
             v.remaining_ml(),
-            v.doses_left(ml),
-            if v.doses_left(ml) == 1 { "" } else { "s" }
+            r.doses_left,
+            if r.doses_left == 1 { "" } else { "s" }
         );
-        match runout {
+        match r.runout {
             Some(t) => {
                 let _ = write!(o, ", runs out {}", fmt_date(t, 0));
             }
             None => o.push_str(", outlasts the schedule"),
         }
-        if let Some(r) = reorder {
-            if now >= r {
+        if let Some(t) = r.reorder {
+            if now >= t {
                 o.push_str(", reorder now");
             } else {
-                let _ = write!(o, ", reorder by {}", fmt_date(r, 0));
+                let _ = write!(o, ", reorder by {}", fmt_date(t, 0));
             }
         }
         o.push('\n');
     }
 
-    let rules = RestRules::default();
-    let sites = store::site_log(ev);
     let _ = writeln!(o, "\nsites");
-    match sites.suggest_next(now, &rules) {
-        Some(s) => {
-            let _ = writeln!(o, "  next site: {}", s.label());
+    match s.next_site {
+        Some(site) => {
+            let _ = writeln!(o, "  next site: {}", site.label());
         }
         None => {
             let _ = writeln!(o, "  next site: every site is marked sore");
         }
     }
-    for st in sites.status(now, &rules) {
+    for st in &s.sites {
         let last = st.last_used.map_or("never".to_string(), |t| fmt_date(t, 0));
         let _ = writeln!(
             o,

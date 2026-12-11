@@ -298,3 +298,118 @@ pub fn demo_levels(
 pub fn disclaimer() -> String {
     crate::levels::DISCLAIMER.to_string()
 }
+
+// hand-rolled json so the crate doesn't need serde for one call
+fn json_str(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn json_num(v: f64) -> String {
+    if v.is_finite() {
+        format!("{v}")
+    } else {
+        "null".into()
+    }
+}
+
+fn json_opt<T>(v: Option<T>, f: impl Fn(T) -> String) -> String {
+    v.map_or("null".into(), f)
+}
+
+fn json_list<T>(v: &[T], f: impl Fn(&T) -> String) -> String {
+    format!("[{}]", v.iter().map(f).collect::<Vec<_>>().join(","))
+}
+
+/// the demo report as json, for the web page. times are unix secs.
+#[wasm_bindgen(js_name = demoSummary)]
+pub fn demo_summary(log_text: &str, now: f64) -> String {
+    let now = secs(now);
+    let protocols = demo::sample_protocols(now);
+    let parsed = store::parse(log_text);
+    let s = demo::summarize(&parsed, &protocols, now);
+    let t = |t: i64| t.to_string();
+
+    let errors = json_list(&s.errors, |e| {
+        format!(
+            r#"{{"line":{},"content":{},"reason":{}}}"#,
+            e.line,
+            json_str(&e.content),
+            json_str(&e.reason)
+        )
+    });
+    let upcoming = json_list(&s.upcoming, |u| {
+        format!(
+            r#"{{"at":{},"compound":{},"mg":{},"ml":{},"units":{},"parts":{}}}"#,
+            u.at,
+            json_str(&u.compound),
+            json_num(u.mg),
+            json_opt(u.ml, json_num),
+            json_opt(u.ml.map(crate::vial::ml_to_units), json_num),
+            json_list(&u.parts, |c| format!(
+                r#"{{"name":{},"mg":{}}}"#,
+                json_str(&c.name),
+                json_num(c.mg)
+            ))
+        )
+    });
+    let adherence = json_list(&s.adherence, |a| {
+        format!(
+            r#"{{"compound":{},"percent":{},"missed":{}}}"#,
+            json_str(&a.compound),
+            json_opt(a.percent, json_num),
+            json_list(&a.missed, |m| m.to_string())
+        )
+    });
+    let vials = json_list(&s.vials, |r| {
+        let v = r.vial.as_ref();
+        format!(
+            r#"{{"compound":{},"lot":{},"found":{},"waterMl":{},"remainingMl":{},"doseMl":{},"dosesLeft":{},"runout":{},"reorder":{},"expiry":{},"expired":{}}}"#,
+            json_str(&r.compound),
+            json_str(&r.lot),
+            v.is_some(),
+            json_opt(v.map(|v| v.water_ml), json_num),
+            json_opt(v.map(|v| v.remaining_ml()), json_num),
+            json_opt(r.dose_ml, json_num),
+            r.doses_left,
+            json_opt(r.runout, t),
+            json_opt(r.reorder, t),
+            json_opt(v.and_then(|v| v.expiry), t),
+            v.is_some_and(|v| v.is_expired(now))
+        )
+    });
+    let sites = json_list(&s.sites, |st| {
+        format!(
+            r#"{{"id":{},"label":{},"rest":{},"lastUsed":{},"sore":{}}}"#,
+            json_str(st.site.as_str()),
+            json_str(&st.site.label()),
+            json_str(&format!("{:?}", st.rest).to_lowercase()),
+            json_opt(st.last_used, t),
+            st.sore
+        )
+    });
+    format!(
+        r#"{{"now":{},"events":{},"errors":{},"upcoming":{},"adherence":{},"vials":{},"nextSite":{},"sites":{}}}"#,
+        s.now,
+        s.events,
+        errors,
+        upcoming,
+        adherence,
+        vials,
+        json_opt(s.next_site, |x| json_str(x.as_str())),
+        sites
+    )
+}
