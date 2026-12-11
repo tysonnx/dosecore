@@ -141,6 +141,22 @@ impl Model {
     /// doses before `from` still count. a dose at exactly a sample time is
     /// included in that sample.
     pub fn curve(&self, doses: &[DoseEvent], from: i64, to: i64, step: i64) -> Vec<LevelPoint> {
+        self.sample(doses, from, to, step, |t, amount| LevelPoint { t, amount })
+    }
+
+    /// same as `curve` but only the amounts. sample `i` is at `from + i * step`.
+    pub fn curve_values(&self, doses: &[DoseEvent], from: i64, to: i64, step: i64) -> Vec<f64> {
+        self.sample(doses, from, to, step, |_, amount| amount)
+    }
+
+    fn sample<T>(
+        &self,
+        doses: &[DoseEvent],
+        from: i64,
+        to: i64,
+        step: i64,
+        point: impl Fn(i64, f64) -> T,
+    ) -> Vec<T> {
         if !self.is_valid() || step <= 0 || to < from {
             return Vec::new();
         }
@@ -157,39 +173,113 @@ impl Model {
         let mut j = 0;
 
         // take in every dose up to the sample time `t`, then land on `t`
-        let catch_up = |s: &mut State, ts: &mut i64, j: &mut usize, t: i64| {
+        // doses tend to land at the same offset every time, so remember the
+        // last odd-sized step instead of redoing the exps
+        let mut last: Option<(i64, Step)> = None;
+        let mut advance = |s: &mut State, dt: i64| {
+            if dt == 0 {
+                return;
+            }
+            if dt == step {
+                return fixed.apply(s);
+            }
+            match last {
+                Some((d, st)) if d == dt => st.apply(s),
+                _ => {
+                    let st = Step::new(ka, ke, dt as f64);
+                    st.apply(s);
+                    last = Some((dt, st));
+                }
+            }
+        };
+        let mut catch_up = |s: &mut State, ts: &mut i64, j: &mut usize, t: i64| {
             while *j < doses.len() && doses[*j].at <= t {
                 let d = doses[*j];
-                Step::new(ka, ke, (d.at - *ts) as f64).apply(s);
+                advance(s, d.at - *ts);
                 *ts = d.at;
                 self.add_dose(s, d.mg);
                 *j += 1;
             }
-            if *ts != t {
-                Step::new(ka, ke, (t - *ts) as f64).apply(s);
-                *ts = t;
-            }
+            advance(s, t - *ts);
+            *ts = t;
         };
 
         let n = ((to - from) / step + 1) as usize;
         let mut out = Vec::with_capacity(n);
         catch_up(&mut s, &mut ts, &mut j, from);
-        out.push(LevelPoint {
-            t: from,
-            amount: s.body,
-        });
-        for i in 1..n as i64 {
-            let t = from + i * step;
-            if j < doses.len() && doses[j].at <= t {
-                catch_up(&mut s, &mut ts, &mut j, t);
+        out.push(point(from, s.body));
+        let mut tables = Tables::new();
+        let mut i = 1;
+        while i < n {
+            // samples before `stop` have no new dose, so each one is a plain
+            // function of the current state and doesn't depend on the last
+            let stop = match doses.get(j) {
+                None => n,
+                Some(d) => ((d.at - from + step - 1) / step).clamp(i as i64, n as i64) as usize,
+            };
+            if stop > i {
+                // long gaps go in chunks so the tables stay small
+                let m = (stop - i).min(CHUNK);
+                tables.grow(m, &fixed);
+                let (body, depot) = (s.body, s.depot);
+                let mut t = ts;
+                out.extend(
+                    tables.body_keep[1..=m]
+                        .iter()
+                        .zip(&tables.moved[1..=m])
+                        .map(|(e, mv)| {
+                            t += step;
+                            point(t, body * e + depot * mv)
+                        }),
+                );
+                s.body = body * tables.body_keep[m] + depot * tables.moved[m];
+                s.depot = depot * tables.depot_keep[m];
+                ts += m as i64 * step;
+                i += m;
             } else {
-                // common case: no dose in this step, reuse the fixed factors
-                fixed.apply(&mut s);
-                ts = t;
+                let t = from + i as i64 * step;
+                catch_up(&mut s, &mut ts, &mut j, t);
+                out.push(point(t, s.body));
+                i += 1;
             }
-            out.push(LevelPoint { t, amount: s.body });
         }
         out
+    }
+}
+
+const CHUNK: usize = 256;
+
+/// state after k fixed steps, starting from 1 mg in the body (`body_keep`)
+/// or 1 mg in the depot (`depot_keep` left there, `moved` now in the body).
+struct Tables {
+    body_keep: Vec<f64>,
+    depot_keep: Vec<f64>,
+    moved: Vec<f64>,
+}
+
+impl Tables {
+    fn new() -> Self {
+        let mut t = Tables {
+            body_keep: Vec::with_capacity(CHUNK + 1),
+            depot_keep: Vec::with_capacity(CHUNK + 1),
+            moved: Vec::with_capacity(CHUNK + 1),
+        };
+        t.body_keep.push(1.0);
+        t.depot_keep.push(1.0);
+        t.moved.push(0.0);
+        t
+    }
+
+    fn grow(&mut self, k: usize, step: &Step) {
+        while self.body_keep.len() <= k {
+            let last = self.body_keep.len() - 1;
+            self.body_keep.push(self.body_keep[last] * step.body_keep);
+            self.moved.push(
+                self.moved[last] * step.body_keep + self.depot_keep[last] * step.move_to_body,
+            );
+            self.depot_keep
+                .push(self.depot_keep[last] * step.depot_keep);
+        }
     }
 }
 
@@ -290,6 +380,41 @@ mod tests {
                     direct
                 );
             }
+        }
+    }
+
+    #[test]
+    fn values_match_points() {
+        let m = Model::new(DAY as f64, HOUR as f64);
+        let d = [
+            DoseEvent { at: 0, mg: 1.0 },
+            DoseEvent {
+                at: 30 * HOUR + 5,
+                mg: 2.0,
+            },
+        ];
+        let pts = m.curve(&d, -HOUR, 5 * DAY, 1800);
+        let vals = m.curve_values(&d, -HOUR, 5 * DAY, 1800);
+        assert_eq!(pts.len(), vals.len());
+        for (i, (p, v)) in pts.iter().zip(&vals).enumerate() {
+            assert_eq!(p.t, -HOUR + i as i64 * 1800);
+            assert_eq!(p.amount, *v);
+        }
+    }
+
+    #[test]
+    fn long_gaps_cross_chunks() {
+        // more than CHUNK samples between doses
+        let m = Model::new(30.0 * DAY as f64, 2.0 * HOUR as f64);
+        let d = [
+            DoseEvent { at: 0, mg: 1.0 },
+            DoseEvent {
+                at: 40 * DAY + 77,
+                mg: 1.0,
+            },
+        ];
+        for p in m.curve(&d, 0, 90 * DAY, 600) {
+            assert!((p.amount - m.amount_at(&d, p.t)).abs() < 1e-9);
         }
     }
 
