@@ -1,4 +1,4 @@
-// generates swift / kotlin bindings from the built library, e.g.
+// e.g.
 //   cargo run --features ffi --bin uniffi-bindgen -- generate \
 //     --library target/release/libdosecore.so --language kotlin --out-dir bindings/kotlin
 fn main() {

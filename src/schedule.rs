@@ -1,8 +1,8 @@
-//! dose schedules: when is a dose due, which ones were missed, adherence.
+//! schedules: due times, missed doses, adherence
 
 use crate::time::{weekday, DAY, WEEK};
 
-/// how often a dose repeats. times always keep the time of day of `start`.
+// doses keep the time of day of `start`
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Interval {
@@ -25,8 +25,7 @@ pub const FRI: u8 = 1 << 4;
 pub const SAT: u8 = 1 << 5;
 pub const SUN: u8 = 1 << 6;
 
-/// on/off cycling, counted in days from the schedule start.
-/// e.g. 8 weeks on, 4 weeks off = `Cycle::weeks(8, 4)`.
+// on/off cycle counted from start, e.g. Cycle::weeks(8, 4)
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cycle {
@@ -54,13 +53,12 @@ impl Cycle {
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
-    /// first dose, unix seconds
     pub start: i64,
     pub interval: Interval,
     pub cycle: Option<Cycle>,
     /// no doses at or after this time
     pub end: Option<i64>,
-    /// utc offset in seconds, only used to decide the weekday of a dose
+    // only used to work out the weekday
     pub utc_offset: i64,
 }
 
@@ -112,7 +110,6 @@ impl Schedule {
         self
     }
 
-    /// invalid schedules never produce doses, this says why.
     pub fn validate(&self) -> Result<(), ScheduleError> {
         match self.interval {
             Interval::EveryDays { days: 0 } => return Err(ScheduleError::ZeroInterval),
@@ -142,7 +139,6 @@ impl Schedule {
         }
     }
 
-    /// is `t` inside an "on" stretch of the cycle (always true without a cycle)
     pub fn is_on(&self, t: i64) -> bool {
         match self.cycle {
             None => true,
@@ -150,7 +146,7 @@ impl Schedule {
         }
     }
 
-    /// due times at or after `from`, in order. may be infinite.
+    /// due times >= from. can be infinite
     pub fn occurrences(&self, from: i64) -> Occurrences<'_> {
         let ok = self.validate().is_ok();
         let step = self.step().max(1);
@@ -159,8 +155,8 @@ impl Schedule {
         } else {
             0
         };
-        // if no candidate matched in this many tries, nothing ever will
-        // (weekday mask and cycle phase line up again after 7 cycles)
+        // weekday + cycle phase repeat after 7 cycles, so if nothing hit by
+        // then it never will (e.g. cycle only ever on thursdays, mask = tue)
         let period_days = self.cycle.map_or(1, |c| c.period() / DAY);
         let max_misses = 7 * (period_days + 1) * (step / DAY).max(1) + 8;
         Occurrences {
@@ -172,18 +168,17 @@ impl Schedule {
         }
     }
 
-    /// due times in `[from, to)`.
+    /// [from, to)
     pub fn due_between(&self, from: i64, to: i64) -> Vec<i64> {
         self.occurrences(from).take_while(|&t| t < to).collect()
     }
 
-    /// first due time at or after `now`.
     pub fn next_due(&self, now: i64) -> Option<i64> {
         self.occurrences(now).next()
     }
 
-    /// due times whose grace window `[due - grace, due + grace]` is over by
-    /// `now` and has no log in it. each log covers at most one dose.
+    /// doses whose window (due +- grace) has passed with no log in it.
+    /// one log only counts for one dose.
     pub fn missed(&self, logs: &[i64], now: i64, grace: i64) -> Vec<i64> {
         let grace = grace.max(0);
         let dues = self.due_between(self.start, now - grace + 1);
@@ -195,8 +190,7 @@ impl Schedule {
             .collect()
     }
 
-    /// percent of doses due in `[from, to)` that have a log within `grace`.
-    /// `None` when nothing was due.
+    /// percent taken in [from, to), None if nothing was due
     pub fn adherence(&self, logs: &[i64], from: i64, to: i64, grace: i64) -> Option<f64> {
         let dues = self.due_between(from, to);
         if dues.is_empty() {
@@ -210,8 +204,7 @@ impl Schedule {
     }
 }
 
-/// greedy match of sorted due times to logs. taking the earliest usable log
-/// for each due is optimal because every window has the same width.
+// greedy: earliest usable log per dose. fine since all windows are the same width
 fn match_logs(dues: &[i64], logs: &[i64], grace: i64) -> Vec<bool> {
     let mut logs = logs.to_vec();
     logs.sort_unstable();
@@ -258,7 +251,7 @@ impl Iterator for Occurrences<'_> {
             }
             if let Some(c) = s.cycle {
                 if !s.is_on(t) {
-                    // jump straight to the next "on" stretch
+                    // skip the off stretch
                     let p = c.period();
                     let next_on = s.start + ((t - s.start).div_euclid(p) + 1) * p;
                     self.k = (next_on - s.start + self.step - 1) / self.step;

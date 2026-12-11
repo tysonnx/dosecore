@@ -1,4 +1,4 @@
-//! injection site rotation.
+//! site rotation
 
 use crate::time::DAY;
 
@@ -16,7 +16,6 @@ pub enum Site {
 }
 
 impl Site {
-    /// rotation order used to break ties.
     pub const ALL: [Site; 8] = [
         Site::AbdomenLeft,
         Site::AbdomenRight,
@@ -28,7 +27,6 @@ impl Site {
         Site::DeltoidRight,
     ];
 
-    /// stable id used in the log file.
     pub fn as_str(self) -> &'static str {
         match self {
             Site::AbdomenLeft => "abdomen-left",
@@ -46,7 +44,6 @@ impl Site {
         Site::ALL.into_iter().find(|site| site.as_str() == s)
     }
 
-    /// "left abdomen"
     pub fn label(self) -> String {
         let (part, side) = self.as_str().split_once('-').unwrap_or((self.as_str(), ""));
         format!("{side} {part}")
@@ -63,9 +60,7 @@ impl std::fmt::Display for Site {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rest {
     Rested,
-    /// used within `recover_secs`
     Recovering,
-    /// used `overuse_count` times or more within `overuse_window`
     Overused,
 }
 
@@ -75,7 +70,6 @@ pub struct RestRules {
     pub recover_secs: i64,
     pub overuse_window: i64,
     pub overuse_count: u32,
-    /// how long a "sore" mark keeps a site out of rotation
     pub sore_secs: i64,
 }
 
@@ -106,8 +100,7 @@ pub struct SiteStatus {
     pub sore: bool,
 }
 
-/// site uses and sore marks. anything after `now` is ignored, so you can ask
-/// what the picture looked like at any point in time.
+// anything after `now` is ignored
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SiteLog {
@@ -169,13 +162,12 @@ impl SiteLog {
             .collect()
     }
 
-    /// least recently used site that isn't sore. never-used sites come
-    /// first, ties go by `Site::ALL` order. `None` if every site is sore.
+    /// least recently used, skipping sore ones. None if they're all sore
     pub fn suggest_next(&self, now: i64, rules: &RestRules) -> Option<Site> {
         Site::ALL
             .into_iter()
             .filter(|&s| !self.is_sore(s, now, rules))
-            // None sorts before Some, so unused sites win
+            // None < Some so never used sites go first
             .min_by_key(|&s| self.last_used(s, now))
     }
 }

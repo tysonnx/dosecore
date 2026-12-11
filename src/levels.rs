@@ -1,8 +1,5 @@
-//! estimated amount in the body over time.
-//!
-//! this is an estimate from a textbook one-compartment model with first-order
-//! absorption (the bateman equation). real levels depend on the person, the
-//! product and a lot more. not medical advice.
+//! level estimates: one-compartment model with first order absorption
+//! (bateman). rough estimate, not medical advice.
 
 use std::f64::consts::LN_2;
 
@@ -12,11 +9,11 @@ pub const DISCLAIMER: &str =
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Model {
-    /// elimination half-life, seconds
+    // seconds
     pub half_life_secs: f64,
-    /// absorption half-life, seconds. 0 means instant (straight into the body)
+    // 0 = instant, goes straight into the body
     pub absorption_half_life_secs: f64,
-    /// fraction of a dose that's absorbed, 0..=1
+    // 0..=1
     pub bioavailability: f64,
 }
 
@@ -31,13 +28,12 @@ pub struct DoseEvent {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelPoint {
     pub t: i64,
-    /// estimated mg in the body
     pub amount: f64,
 }
 
-/// amount moved from depot to body over `dt` per mg in the depot:
-/// ka / (ka - ke) * (e^-ke*dt - e^-ka*dt).
-/// at ka == ke this is 0/0, so near there use the series of the same thing.
+// mg that ends up in the body after dt, per mg in the depot:
+// ka / (ka - ke) * (e^-ke*dt - e^-ka*dt)
+// that's 0/0 at ka == ke, so use the series when they're close
 fn transfer(ka: f64, ke: f64, dt: f64) -> f64 {
     let ec = (-ke * dt).exp();
     let x = (ka - ke) * dt;
@@ -48,14 +44,12 @@ fn transfer(ka: f64, ke: f64, dt: f64) -> f64 {
     }
 }
 
-/// depot (not absorbed yet) and body amounts.
 #[derive(Clone, Copy)]
 struct State {
     depot: f64,
     body: f64,
 }
 
-/// how the state moves over one fixed time span.
 #[derive(Clone, Copy)]
 struct Step {
     depot_keep: f64,
@@ -119,8 +113,7 @@ impl Model {
         }
     }
 
-    /// estimated amount at time `t`, summing every dose directly.
-    /// fine for one point, use `curve` for many.
+    // sums every dose. ok for one point, use curve() for a range
     pub fn amount_at(&self, doses: &[DoseEvent], t: i64) -> f64 {
         if !self.is_valid() {
             return 0.0;
@@ -140,14 +133,13 @@ impl Model {
             .sum()
     }
 
-    /// estimated amount at `from`, `from + step`, ... up to and including `to`.
-    /// doses before `from` still count. a dose at exactly a sample time is
-    /// included in that sample.
+    /// samples at from, from + step, ... <= to. doses before `from` count,
+    /// a dose exactly on a sample time is included in that sample.
     pub fn curve(&self, doses: &[DoseEvent], from: i64, to: i64, step: i64) -> Vec<LevelPoint> {
         self.sample(doses, from, to, step, |t, amount| LevelPoint { t, amount })
     }
 
-    /// same as `curve` but only the amounts. sample `i` is at `from + i * step`.
+    /// like `curve` but just the amounts (sample i is at from + i * step)
     pub fn curve_values(&self, doses: &[DoseEvent], from: i64, to: i64, step: i64) -> Vec<f64> {
         self.sample(doses, from, to, step, |_, amount| amount)
     }
@@ -175,9 +167,8 @@ impl Model {
         let mut ts = doses.first().map_or(from, |d| d.at.min(from));
         let mut j = 0;
 
-        // take in every dose up to the sample time `t`, then land on `t`
-        // doses tend to land at the same offset every time, so remember the
-        // last odd-sized step instead of redoing the exps
+        // doses usually sit at the same time of day so the same dt keeps
+        // coming up. cache the last one
         let mut last: Option<(i64, Step)> = None;
         let mut advance = |s: &mut State, dt: i64| {
             if dt == 0 {
@@ -214,14 +205,12 @@ impl Model {
         let mut tables = Tables::new();
         let mut i = 1;
         while i < n {
-            // samples before `stop` have no new dose, so each one is a plain
-            // function of the current state and doesn't depend on the last
+            // no dose before `stop`, fill straight from the tables
             let stop = match doses.get(j) {
                 None => n,
                 Some(d) => ((d.at - from + step - 1) / step).clamp(i as i64, n as i64) as usize,
             };
             if stop > i {
-                // long gaps go in chunks so the tables stay small
                 let m = (stop - i).min(CHUNK);
                 tables.grow(m, &fixed);
                 let (body, depot) = (s.body, s.depot);
@@ -252,8 +241,8 @@ impl Model {
 
 const CHUNK: usize = 256;
 
-/// state after k fixed steps, starting from 1 mg in the body (`body_keep`)
-/// or 1 mg in the depot (`depot_keep` left there, `moved` now in the body).
+// after k steps: 1mg in body -> body_keep[k], 1mg in depot -> depot_keep[k]
+// still in the depot + moved[k] in the body
 struct Tables {
     body_keep: Vec<f64>,
     depot_keep: Vec<f64>,

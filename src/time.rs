@@ -1,12 +1,11 @@
-//! small time helpers. everything is unix seconds, utc.
+//! unix secs <-> dates. utc only
 
 pub const MINUTE: i64 = 60;
 pub const HOUR: i64 = 3_600;
 pub const DAY: i64 = 86_400;
 pub const WEEK: i64 = 7 * DAY;
 
-/// days since 1970-01-01 for a civil (proleptic gregorian) date.
-/// howard hinnant's days_from_civil.
+// howard hinnant's days_from_civil
 pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -17,7 +16,6 @@ pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// inverse of `days_from_civil`.
 pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
@@ -31,19 +29,17 @@ pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (y, m, d)
 }
 
-/// unix seconds for a utc date and time.
 pub fn utc(y: i64, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
     days_from_civil(y, mo, d) * DAY + h as i64 * HOUR + mi as i64 * MINUTE
 }
 
-/// 0 = monday .. 6 = sunday. `offset` is the utc offset in seconds used to
-/// decide which local day a timestamp falls on.
+/// 0 = monday .. 6 = sunday, `offset` = utc offset in secs
 pub fn weekday(t: i64, offset: i64) -> u32 {
     // 1970-01-01 was a thursday (3)
     ((t + offset).div_euclid(DAY) + 3).rem_euclid(7) as u32
 }
 
-/// "2026-03-01 08:00" in utc shifted by `offset` seconds.
+// "2026-03-01 08:00"
 pub fn fmt_datetime(t: i64, offset: i64) -> String {
     let t = t + offset;
     let (y, m, d) = civil_from_days(t.div_euclid(DAY));
@@ -55,7 +51,6 @@ pub fn fmt_datetime(t: i64, offset: i64) -> String {
     )
 }
 
-/// "2026-03-01".
 pub fn fmt_date(t: i64, offset: i64) -> String {
     let (y, m, d) = civil_from_days((t + offset).div_euclid(DAY));
     format!("{y:04}-{m:02}-{d:02}")
@@ -104,7 +99,8 @@ mod tests {
     fn weekdays() {
         assert_eq!(weekday(0, 0), 3); // thursday
         assert_eq!(weekday(utc(2026, 12, 14, 12, 0), 0), 0); // monday
-                                                             // 23:00 utc sunday is monday in utc+2
+
+        // 23:00 utc sunday is monday in utc+2
         let t = utc(2026, 12, 13, 23, 0);
         assert_eq!(weekday(t, 0), 6);
         assert_eq!(weekday(t, 2 * HOUR), 0);

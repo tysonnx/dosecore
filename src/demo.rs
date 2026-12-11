@@ -1,5 +1,5 @@
-//! sample protocol and a text report. shared by the cli and the wasm page.
-//! the numbers here are made-up sample values, not dosing guidance.
+//! sample data + text report, used by the cli and the web page.
+//! numbers are made up, not dosing guidance.
 
 use crate::levels::{DoseEvent, Model, DISCLAIMER};
 use crate::schedule::{Cycle, Interval, Schedule, MON};
@@ -9,7 +9,6 @@ use crate::time::{fmt_date, fmt_datetime, weekday, DAY, HOUR};
 use crate::vial::{ml_to_units, Compound};
 use std::fmt::Write;
 
-/// one compound being taken on a schedule from one vial.
 #[derive(Debug, Clone)]
 pub struct Protocol {
     pub compound: String,
@@ -28,7 +27,7 @@ fn day_start(t: i64) -> i64 {
 
 pub fn sample_protocols(now: i64) -> Vec<Protocol> {
     let today = day_start(now);
-    // last monday at least 3 weeks back
+    // a monday 3+ weeks back
     let mut monday = today - 21 * DAY;
     while weekday(monday, 0) != 0 {
         monday -= DAY;
@@ -52,15 +51,13 @@ pub fn sample_protocols(now: i64) -> Vec<Protocol> {
     ]
 }
 
-/// a few weeks of history up to `now`, as log text. a couple of doses are
-/// skipped on purpose and one site is sore.
+// skips a couple of bpc doses and marks a site sore so the report has something to show
 pub fn sample_log(now: i64) -> String {
     let protocols = sample_protocols(now);
     let mut events = vec![
         Event::Refill {
             at: protocols[0].schedule.start - HOUR,
             lot: protocols[0].lot.clone(),
-            // a blend: one draw gets you both
             compounds: vec![
                 Compound {
                     name: "bpc-157".into(),
@@ -96,7 +93,6 @@ pub fn sample_log(now: i64) -> String {
             if pi == 0 && (i == 6 || i == 15) {
                 continue;
             }
-            // nobody is exactly on time
             doses.push((t + ((i as i64 * 37) % 50 - 20) * 60, pi));
         }
     }
@@ -131,7 +127,7 @@ pub fn sample_log(now: i64) -> String {
 
 const RAMP: &[u8] = b"_.-:=+*#%@";
 
-/// ascii sparkline, each column is the max of its bucket, scaled to `top`.
+// each column = max of its bucket
 pub fn sparkline(values: &[f64], width: usize, top: f64) -> String {
     if values.is_empty() || width == 0 {
         return String::new();
@@ -152,8 +148,7 @@ pub fn sparkline(values: &[f64], width: usize, top: f64) -> String {
         .collect()
 }
 
-/// estimated levels for one protocol: logged doses up to `now`, then the
-/// scheduled doses after it as if they get taken.
+// logged doses up to now, then assume the schedule gets followed
 pub fn level_values(
     p: &Protocol,
     events: &[Event],
@@ -175,7 +170,6 @@ pub fn level_values(
     p.model.curve_values(&doses, from, to, step)
 }
 
-/// the whole demo report for `now`, built from the sample log text.
 pub fn report(now: i64) -> String {
     report_from_log(&sample_log(now), &sample_protocols(now), now)
 }
@@ -192,7 +186,6 @@ pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> Stri
         parsed.errors.len()
     );
 
-    // next 7 days
     let _ = writeln!(o, "\nnext 7 days");
     let mut upcoming = Vec::new();
     for p in protocols {
@@ -231,7 +224,6 @@ pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> Stri
         let _ = writeln!(o, "  nothing due");
     }
 
-    // missed and adherence
     let _ = writeln!(o, "\nlast 14 days");
     for p in protocols {
         let logs = store::dose_times(ev, &p.compound);
@@ -259,7 +251,6 @@ pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> Stri
         );
     }
 
-    // vials
     let _ = writeln!(o, "\nvials");
     for p in protocols {
         let Some(v) = store::vial_state(ev, &p.lot) else {
@@ -296,7 +287,6 @@ pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> Stri
         o.push('\n');
     }
 
-    // sites
     let rules = RestRules::default();
     let sites = store::site_log(ev);
     let _ = writeln!(o, "\nsites");
@@ -320,7 +310,6 @@ pub fn report_from_log(log_text: &str, protocols: &[Protocol], now: i64) -> Stri
         );
     }
 
-    // levels
     let (from, to, width) = (now - 14 * DAY, now + 7 * DAY, 63);
     let _ = writeln!(
         o,
@@ -373,7 +362,6 @@ mod tests {
             assert!(r.contains(s), "missing {s}:\n{r}");
         }
         assert_eq!(r, report(now));
-        // the sore site is never suggested
         assert!(!r.contains("next site: left thigh"));
     }
 

@@ -30,7 +30,7 @@
 <body>
 <main>
   <h1>dosecore demo</h1>
-  <p>the rust engine compiled to wasm, running in this tab. nothing leaves the page. edit the log below and the report updates.</p>
+  <p>the rust code compiled to wasm. edit the log at the bottom and the report updates.</p>
 
   <div class="row">
     <label for="now">now</label>
@@ -50,8 +50,7 @@
     </div>
     <div>
       <h2>event log</h2>
-      <p class="note">plain text, one event per line. break a line and it gets skipped and listed above.</p>
-      <textarea id="log" wrap="off" spellcheck="false" aria-label="event log"></textarea>
+            <textarea id="log" wrap="off" spellcheck="false" aria-label="event log"></textarea>
     </div>
   </div>
 </main>
@@ -106,7 +105,7 @@ function draw(text, now) {
       k ? g.lineTo(x, yy) : g.moveTo(x, yy);
     });
     g.stroke();
-    legend.push(`<span><i style="background:${col}"></i>${name} (peak ${top.toFixed(3)} mg, each line scaled to its own peak)</span>`);
+    legend.push(`<span><i style="background:${col}"></i>${name} (peak ${top.toFixed(3)} mg)</span>`);
   });
   $("legend").innerHTML = legend.join("");
 }

@@ -1,5 +1,4 @@
-// 1 year of schedule + hourly level curve for 10 compounds.
-// run with `cargo bench`. no harness, just percentiles over many runs.
+// 10 compounds, 1 year, hourly curve. `cargo bench`
 
 use dosecore::levels::{DoseEvent, Model};
 use dosecore::schedule::{Cycle, Interval, Schedule, FRI, MON, WED};

@@ -1,5 +1,4 @@
-//! wasm-bindgen exports. times are js numbers (unix seconds as f64), which is
-//! exact for any realistic date. amounts are mg, volumes ml.
+//! wasm exports. times are plain js numbers (unix secs), mg and ml.
 
 use crate::demo;
 use crate::levels::{DoseEvent, Model};
@@ -24,8 +23,7 @@ pub struct JsSchedule {
 
 #[wasm_bindgen(js_class = Schedule)]
 impl JsSchedule {
-    /// kind is "daily", "every" (uses `every_days`), "weekly" or "weekdays"
-    /// (uses `weekday_mask`, bit 0 = monday).
+    /// kind: daily | every | weekly | weekdays (mask bit 0 = monday)
     #[wasm_bindgen(constructor)]
     pub fn new(
         start: f64,
@@ -75,7 +73,7 @@ impl JsSchedule {
         times(self.inner.missed(&logs, secs(now), secs(grace)))
     }
 
-    /// percent, or undefined when nothing was due
+    // undefined if nothing was due
     pub fn adherence(&self, logs: &[f64], from: f64, to: f64, grace: f64) -> Option<f64> {
         let logs: Vec<i64> = logs.iter().map(|t| secs(*t)).collect();
         self.inner
@@ -125,13 +123,12 @@ impl JsVial {
         self.inner.remaining_ml()
     }
 
-    /// ml to draw for `mg` of one compound
     #[wasm_bindgen(js_name = mlFor)]
     pub fn ml_for(&self, compound: &str, mg: f64) -> Option<f64> {
         self.inner.ml_for_compound_mg(compound, mg)
     }
 
-    /// mg of each compound in a draw of `ml`, same order as added
+    // same order as addCompound
     #[wasm_bindgen(js_name = perCompoundMg)]
     pub fn per_compound_mg(&self, ml: f64) -> Vec<f64> {
         self.inner.per_compound(ml).iter().map(|c| c.mg).collect()
@@ -168,14 +165,12 @@ impl JsVial {
     }
 }
 
-/// u-100 syringe units for a volume in ml
 #[wasm_bindgen(js_name = mlToUnits)]
 pub fn ml_to_units(ml: f64) -> f64 {
     crate::vial::ml_to_units(ml)
 }
 
-/// estimated mg in the body at `from`, `from + step`, ... `to`.
-/// an estimate, not medical advice.
+// estimate only, not medical advice
 #[wasm_bindgen(js_name = levelCurve)]
 pub fn level_curve(
     dose_times: &[f64],
@@ -202,7 +197,6 @@ pub fn level_curve(
     )
 }
 
-/// a parsed log file.
 #[wasm_bindgen(js_name = Log)]
 pub struct JsLog {
     events: Vec<Event>,
@@ -229,7 +223,6 @@ impl JsLog {
         self.events.len()
     }
 
-    /// "line 3: missing mg" for every skipped line
     pub fn errors(&self) -> Vec<String> {
         self.errors.clone()
     }
@@ -254,7 +247,6 @@ impl JsLog {
             .map(|s| s.as_str().to_string())
     }
 
-    /// the vial for `lot` as of now (refill minus later doses)
     pub fn vial(&self, lot: &str) -> Option<JsVial> {
         store::vial_state(&self.events, lot).map(|inner| JsVial { inner })
     }
@@ -270,7 +262,6 @@ pub fn sample_log(now: f64) -> String {
     demo::sample_log(secs(now))
 }
 
-/// the same text report the cli prints, for the given log text.
 #[wasm_bindgen(js_name = demoReport)]
 pub fn demo_report(log_text: &str, now: f64) -> String {
     let now = secs(now);
@@ -285,7 +276,6 @@ pub fn demo_compounds(now: f64) -> Vec<String> {
         .collect()
 }
 
-/// estimated level samples for demo compound `index`, using the log text.
 #[wasm_bindgen(js_name = demoLevels)]
 pub fn demo_levels(
     log_text: &str,

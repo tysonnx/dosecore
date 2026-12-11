@@ -1,4 +1,4 @@
-//! append-only plain text log. one event per line:
+//! plain text log, one event per line, append only
 //!
 //! ```text
 //! # dosecore log v1
@@ -8,9 +8,8 @@
 //! 1767340800 note text=felt%20fine
 //! ```
 //!
-//! values are percent-escaped (space, %, =, :, comma, tabs, newlines) so a
-//! line always splits on spaces. unknown keys are ignored so newer files
-//! still load. bad lines are skipped and reported, never a panic.
+//! values are percent escaped so lines split on spaces. unknown keys are
+//! ignored. bad lines get skipped and reported.
 
 use crate::levels::DoseEvent;
 use crate::sites::{Site, SiteLog};
@@ -105,7 +104,6 @@ fn unescape(s: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|_| format!("bad utf-8 in {s:?}"))
 }
 
-/// one event as a line, no trailing newline.
 pub fn to_line(e: &Event) -> String {
     let mut s = format!("{} ", e.at());
     match e {
@@ -150,7 +148,6 @@ pub fn to_line(e: &Event) -> String {
     s
 }
 
-/// whole file: header plus one line per event.
 pub fn serialize(events: &[Event]) -> String {
     let mut out = String::from(HEADER);
     out.push('\n');
@@ -165,7 +162,7 @@ struct Fields<'a>(Vec<(&'a str, &'a str)>);
 
 impl Fields<'_> {
     fn raw(&self, key: &str) -> Option<&str> {
-        // last one wins if a key repeats
+        // last one wins
         self.0
             .iter()
             .rev()
@@ -261,7 +258,6 @@ fn parse_line(line: &str) -> Result<Event, String> {
     }
 }
 
-/// parse a whole log. blank lines and `#` comments are skipped.
 pub fn parse(text: &str) -> Parsed {
     let mut out = Parsed::default();
     for (i, line) in text.lines().enumerate() {
@@ -281,7 +277,6 @@ pub fn parse(text: &str) -> Parsed {
     out
 }
 
-/// doses of one compound, for `levels`.
 pub fn dose_events(events: &[Event], compound: &str) -> Vec<DoseEvent> {
     events
         .iter()
@@ -297,12 +292,10 @@ pub fn dose_events(events: &[Event], compound: &str) -> Vec<DoseEvent> {
         .collect()
 }
 
-/// dose times of one compound, for `schedule::missed` and `adherence`.
 pub fn dose_times(events: &[Event], compound: &str) -> Vec<i64> {
     dose_events(events, compound).iter().map(|d| d.at).collect()
 }
 
-/// site uses and sore marks, for `sites`.
 pub fn site_log(events: &[Event]) -> SiteLog {
     let mut log = SiteLog::new();
     for e in events {
@@ -317,8 +310,7 @@ pub fn site_log(events: &[Event]) -> SiteLog {
     log
 }
 
-/// vial `lot` as of its latest refill, minus every later dose drawn from it.
-/// doses that would overdraw just empty the vial.
+/// latest refill of `lot` minus the doses taken from it after
 pub fn vial_state(events: &[Event], lot: &str) -> Option<Vial> {
     let mut vial: Option<Vial> = None;
     let mut sorted: Vec<&Event> = events.iter().collect();
@@ -524,9 +516,8 @@ x dose compound=a mg=1
     }
 }
 
-/// encrypted export. file layout: magic (8 bytes) | nonce (12) | ciphertext.
-/// the caller brings the 32 byte key and a fresh random nonce, so the library
-/// stays free of os calls. never reuse a nonce with the same key.
+// file = magic(8) | nonce(12) | ciphertext
+// caller passes the key and a random nonce (no rng in here). never reuse a nonce
 #[cfg(feature = "encrypt")]
 pub mod crypto {
     use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -538,7 +529,6 @@ pub mod crypto {
     pub enum CryptoError {
         TooShort,
         BadMagic,
-        /// wrong key or the file was changed
         Rejected,
         NotUtf8,
     }

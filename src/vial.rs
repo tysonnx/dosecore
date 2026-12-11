@@ -1,4 +1,4 @@
-//! vials: concentration math, blends, what's left, when it runs out.
+//! vial math, blends, runout
 
 use crate::schedule::Schedule;
 use crate::time::DAY;
@@ -6,7 +6,6 @@ use crate::time::DAY;
 // float slack so 2.0 ml / 0.1 ml is 20 doses, not 19
 const EPS: f64 = 1e-9;
 
-/// one ingredient of a vial. a plain vial has one, a blend has several.
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Compound {
@@ -14,7 +13,6 @@ pub struct Compound {
     pub mg: f64,
 }
 
-/// how much of one compound ends up in a dose.
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompoundDose {
@@ -27,10 +25,9 @@ pub struct CompoundDose {
 pub struct Vial {
     pub lot: String,
     pub compounds: Vec<Compound>,
-    /// bacteriostatic water added, ml. volume of the powder is ignored.
+    // bac water, ml. ignores the powder's own volume
     pub water_ml: f64,
     pub expiry: Option<i64>,
-    /// ml drawn so far
     pub used_ml: f64,
 }
 
@@ -57,7 +54,7 @@ impl std::fmt::Display for VialError {
 
 impl std::error::Error for VialError {}
 
-/// u-100 insulin syringe: 100 units per ml.
+// u-100: 100 units per ml
 pub fn ml_to_units(ml: f64) -> f64 {
     ml * 100.0
 }
@@ -81,7 +78,6 @@ impl Vial {
         }
     }
 
-    /// vial with a single compound.
     pub fn single(lot: &str, name: &str, mg: f64, water_ml: f64) -> Self {
         Vial::new(
             lot,
@@ -102,7 +98,6 @@ impl Vial {
         self.compounds.iter().map(|c| c.mg).sum()
     }
 
-    /// total mg per ml across all compounds. 0 if there's no water.
     pub fn mg_per_ml(&self) -> f64 {
         if valid(self.water_ml) {
             self.total_mg() / self.water_ml
@@ -129,24 +124,21 @@ impl Vial {
         self.remaining_ml() * self.mg_per_ml()
     }
 
-    /// volume to draw for `mg` of the whole vial content.
     pub fn ml_for_mg(&self, mg: f64) -> Option<f64> {
         let c = self.mg_per_ml();
         (valid(mg) && valid(c)).then(|| mg / c)
     }
 
-    /// volume to draw for `mg` of one compound in a blend.
+    // for blends: ml that holds `mg` of that one compound
     pub fn ml_for_compound_mg(&self, name: &str, mg: f64) -> Option<f64> {
         let c = self.compound_mg_per_ml(name)?;
         (valid(mg) && valid(c)).then(|| mg / c)
     }
 
-    /// u-100 syringe units for `mg` of the whole vial content.
     pub fn units_for_mg(&self, mg: f64) -> Option<f64> {
         self.ml_for_mg(mg).map(ml_to_units)
     }
 
-    /// what each compound contributes to a draw of `ml`.
     pub fn per_compound(&self, ml: f64) -> Vec<CompoundDose> {
         let w = if valid(self.water_ml) {
             self.water_ml
@@ -166,7 +158,6 @@ impl Vial {
         self.expiry.is_some_and(|e| now >= e)
     }
 
-    /// take `ml` out of the vial. refuses to go below empty.
     pub fn draw(&mut self, ml: f64, now: i64) -> Result<(), VialError> {
         if !valid(ml) {
             return Err(VialError::InvalidAmount);
@@ -185,7 +176,6 @@ impl Vial {
         Ok(())
     }
 
-    /// whole doses of `dose_ml` still in the vial.
     pub fn doses_left(&self, dose_ml: f64) -> u32 {
         if !valid(dose_ml) {
             return 0;
@@ -195,9 +185,8 @@ impl Vial {
             .min(u32::MAX as f64) as u32
     }
 
-    /// due time of the first scheduled dose at or after `now` that this vial
-    /// can't cover, because it's empty or expired by then. `None` if the
-    /// schedule ends first.
+    /// first scheduled dose from `now` on that the vial can't cover (empty
+    /// or expired). None if the schedule ends first
     pub fn runout(&self, schedule: &Schedule, dose_ml: f64, now: i64) -> Option<i64> {
         if !valid(dose_ml) {
             return schedule.next_due(now);
@@ -210,7 +199,6 @@ impl Vial {
             .map(|(_, t)| t)
     }
 
-    /// when to reorder: `lead_days` before runout.
     pub fn reorder_at(
         &self,
         schedule: &Schedule,

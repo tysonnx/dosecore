@@ -1,13 +1,11 @@
-//! uniffi exports for swift and kotlin. records are passed by value, so
-//! anything that changes a vial returns the new vial.
+//! uniffi exports (swift / kotlin). records go by value, so vial_draw
+//! returns the updated vial.
 
 use crate::levels::{self, DoseEvent, LevelPoint, Model};
 use crate::schedule::Schedule;
 use crate::sites::{RestRules, Site, SiteLog, SiteStatus};
 use crate::store::{self, Event, Parsed};
 use crate::vial::{self, CompoundDose, Vial, VialError};
-
-// schedule
 
 #[uniffi::export]
 pub fn schedule_due_between(schedule: Schedule, from: i64, to: i64) -> Vec<i64> {
@@ -35,13 +33,10 @@ pub fn schedule_adherence(
     schedule.adherence(&logs, from, to, grace)
 }
 
-/// why a schedule will never produce doses, or nothing if it's fine
 #[uniffi::export]
 pub fn schedule_problem(schedule: Schedule) -> Option<String> {
     schedule.validate().err().map(|e| e.to_string())
 }
-
-// vial
 
 #[uniffi::export]
 pub fn vial_mg_per_ml(vial: Vial) -> f64 {
@@ -96,8 +91,6 @@ pub fn units_to_ml(units: f64) -> f64 {
     vial::units_to_ml(units)
 }
 
-// sites
-
 #[uniffi::export]
 pub fn default_rest_rules() -> RestRules {
     RestRules::default()
@@ -117,8 +110,6 @@ pub fn sites_status(log: SiteLog, now: i64, rules: RestRules) -> Vec<SiteStatus>
 pub fn site_id(site: Site) -> String {
     site.as_str().to_string()
 }
-
-// levels
 
 #[uniffi::export]
 pub fn levels_curve(
@@ -152,8 +143,6 @@ pub fn levels_disclaimer() -> String {
     levels::DISCLAIMER.to_string()
 }
 
-// store
-
 #[uniffi::export]
 pub fn store_parse(text: String) -> Parsed {
     store::parse(&text)
@@ -164,7 +153,6 @@ pub fn store_serialize(events: Vec<Event>) -> String {
     store::serialize(&events)
 }
 
-/// one line to append to the log file, without the newline
 #[uniffi::export]
 pub fn store_to_line(event: Event) -> String {
     store::to_line(&event)
@@ -205,7 +193,7 @@ mod crypto_ffi {
         }
     }
 
-    /// `key` is 32 bytes, `nonce` 12 random bytes, never reused with one key
+    // key 32 bytes, nonce 12. don't reuse a nonce with the same key
     #[uniffi::export]
     pub fn store_encrypt_export(
         text: String,
@@ -230,7 +218,6 @@ mod tests {
     use crate::schedule::Interval;
     use crate::time::{DAY, HOUR};
 
-    // the exported functions are thin, this just checks they wire through
     #[test]
     fn exports_wire_through() {
         let s = Schedule::new(0, Interval::Daily);

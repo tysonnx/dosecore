@@ -1,14 +1,12 @@
-// small demo: runs the sample protocol and prints a report.
-//
-//   cargo run                  report for right now
+// demo cli
+//   cargo run
 //   cargo run -- --now 1767225600
-//   cargo run -- --log         print the sample log instead
+//   cargo run -- --log
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // the cli is the one place allowed to read the clock
     let mut now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
