@@ -3,11 +3,13 @@
 //! nothing in here reads the clock. every function that cares about time takes
 //! `now` (unix seconds) as an argument, so results are deterministic.
 
+pub mod levels;
 pub mod schedule;
 pub mod sites;
 pub mod time;
 pub mod vial;
 
+pub use levels::{DoseEvent, LevelPoint, Model};
 pub use schedule::{Cycle, Interval, Schedule};
 pub use sites::{Rest, RestRules, Site, SiteLog, SiteStatus};
 pub use time::{DAY, HOUR, MINUTE, WEEK};
