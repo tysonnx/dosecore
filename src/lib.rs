@@ -19,3 +19,9 @@ pub use vial::{Compound, CompoundDose, Vial, VialError};
 
 #[cfg(feature = "wasm")]
 pub mod wasm;
+
+#[cfg(feature = "ffi")]
+pub mod ffi;
+
+#[cfg(feature = "ffi")]
+uniffi::setup_scaffolding!();

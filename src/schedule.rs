@@ -3,6 +3,7 @@
 use crate::time::{weekday, DAY, WEEK};
 
 /// how often a dose repeats. times always keep the time of day of `start`.
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Interval {
     Daily,
@@ -26,6 +27,7 @@ pub const SUN: u8 = 1 << 6;
 
 /// on/off cycling, counted in days from the schedule start.
 /// e.g. 8 weeks on, 4 weeks off = `Cycle::weeks(8, 4)`.
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cycle {
     pub on_days: u32,
@@ -49,6 +51,7 @@ impl Cycle {
     }
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
     /// first dose, unix seconds

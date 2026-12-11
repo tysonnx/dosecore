@@ -2,6 +2,7 @@
 
 use crate::time::DAY;
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Site {
     AbdomenLeft,
@@ -58,6 +59,7 @@ impl std::fmt::Display for Site {
     }
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rest {
     Rested,
@@ -67,6 +69,7 @@ pub enum Rest {
     Overused,
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RestRules {
     pub recover_secs: i64,
@@ -87,12 +90,14 @@ impl Default for RestRules {
     }
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SiteEvent {
     pub site: Site,
     pub at: i64,
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteStatus {
     pub site: Site,
@@ -103,6 +108,7 @@ pub struct SiteStatus {
 
 /// site uses and sore marks. anything after `now` is ignored, so you can ask
 /// what the picture looked like at any point in time.
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SiteLog {
     pub uses: Vec<SiteEvent>,

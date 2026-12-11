@@ -18,6 +18,7 @@ use crate::vial::{Compound, Vial};
 
 pub const HEADER: &str = "# dosecore log v1";
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Dose {
@@ -55,6 +56,7 @@ impl Event {
     }
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineError {
     /// 1-based
@@ -63,6 +65,7 @@ pub struct LineError {
     pub reason: String,
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Parsed {
     pub events: Vec<Event>,

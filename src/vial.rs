@@ -7,6 +7,7 @@ use crate::time::DAY;
 const EPS: f64 = 1e-9;
 
 /// one ingredient of a vial. a plain vial has one, a blend has several.
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Compound {
     pub name: String,
@@ -14,12 +15,14 @@ pub struct Compound {
 }
 
 /// how much of one compound ends up in a dose.
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompoundDose {
     pub name: String,
     pub mg: f64,
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vial {
     pub lot: String,
@@ -31,6 +34,7 @@ pub struct Vial {
     pub used_ml: f64,
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Error))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum VialError {
     Overdraw { requested_ml: f64, left_ml: f64 },

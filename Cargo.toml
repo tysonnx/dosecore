@@ -12,16 +12,24 @@ crate-type = ["lib", "cdylib", "staticlib"]
 name = "dosecore-demo"
 path = "src/main.rs"
 
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["ffi"]
+
 [features]
 default = []
 # encrypted export files (chacha20-poly1305)
 encrypt = ["dep:chacha20poly1305"]
 # wasm-bindgen exports for the browser
 wasm = ["dep:wasm-bindgen"]
+# uniffi exports for swift and kotlin
+ffi = ["dep:uniffi"]
 
 [dependencies]
 chacha20poly1305 = { version = "0.10", optional = true, default-features = false, features = ["alloc"] }
 wasm-bindgen = { version = "0.2", optional = true }
+uniffi = { version = "0.33", optional = true, features = ["cli"] }
 
 [[bench]]
 name = "year"

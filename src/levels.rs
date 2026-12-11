@@ -9,6 +9,7 @@ use std::f64::consts::LN_2;
 pub const DISCLAIMER: &str =
     "estimated levels from a simple pharmacokinetic model. not medical advice.";
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Model {
     /// elimination half-life, seconds
@@ -19,12 +20,14 @@ pub struct Model {
     pub bioavailability: f64,
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DoseEvent {
     pub at: i64,
     pub mg: f64,
 }
 
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelPoint {
     pub t: i64,
