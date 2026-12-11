@@ -3,6 +3,7 @@
 //! nothing in here reads the clock. every function that cares about time takes
 //! `now` (unix seconds) as an argument, so results are deterministic.
 
+pub mod demo;
 pub mod levels;
 pub mod schedule;
 pub mod sites;

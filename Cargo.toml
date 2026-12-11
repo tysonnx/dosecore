@@ -8,6 +8,10 @@ license = "MIT"
 [lib]
 crate-type = ["lib"]
 
+[[bin]]
+name = "dosecore-demo"
+path = "src/main.rs"
+
 [features]
 default = []
 # encrypted export files (chacha20-poly1305)
