@@ -4,9 +4,11 @@
 //! `now` (unix seconds) as an argument, so results are deterministic.
 
 pub mod schedule;
+pub mod sites;
 pub mod time;
 pub mod vial;
 
 pub use schedule::{Cycle, Interval, Schedule};
+pub use sites::{Rest, RestRules, Site, SiteLog, SiteStatus};
 pub use time::{DAY, HOUR, MINUTE, WEEK};
 pub use vial::{Compound, CompoundDose, Vial, VialError};
