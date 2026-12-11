@@ -14,7 +14,7 @@
 
 use crate::levels::DoseEvent;
 use crate::sites::{Site, SiteLog};
-use crate::vial::Compound;
+use crate::vial::{Compound, Vial};
 
 pub const HEADER: &str = "# dosecore log v1";
 
@@ -314,6 +314,43 @@ pub fn site_log(events: &[Event]) -> SiteLog {
     log
 }
 
+/// vial `lot` as of its latest refill, minus every later dose drawn from it.
+/// doses that would overdraw just empty the vial.
+pub fn vial_state(events: &[Event], lot: &str) -> Option<Vial> {
+    let mut vial: Option<Vial> = None;
+    let mut sorted: Vec<&Event> = events.iter().collect();
+    sorted.sort_by_key(|e| e.at());
+    for e in sorted {
+        match e {
+            Event::Refill {
+                lot: l,
+                compounds,
+                water_ml,
+                expiry,
+                ..
+            } if l == lot => {
+                let mut v = Vial::new(lot, compounds.clone(), *water_ml);
+                v.expiry = *expiry;
+                vial = Some(v);
+            }
+            Event::Dose {
+                compound,
+                mg,
+                lot: Some(l),
+                ..
+            } if l == lot => {
+                if let Some(v) = vial.as_mut() {
+                    if let Some(ml) = v.ml_for_compound_mg(compound, *mg) {
+                        v.used_ml = (v.used_ml + ml).min(v.water_ml);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    vial
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,6 +479,34 @@ x dose compound=a mg=1
             text.push('\n');
         }
         assert_eq!(parse(&text).events, ev);
+    }
+
+    #[test]
+    fn vial_from_log() {
+        let text = "\
+1 refill lot=a contents=x:5 water_ml=2
+2 dose compound=x mg=0.25 lot=a
+3 dose compound=x mg=0.25 lot=a
+4 dose compound=x mg=0.25 lot=other
+5 dose compound=x mg=0.25";
+        let ev = parse(text).events;
+        let v = vial_state(&ev, "a").unwrap();
+        assert!((v.remaining_ml() - 1.8).abs() < 1e-9);
+        assert_eq!(v.doses_left(0.1), 18);
+        assert!(vial_state(&ev, "missing").is_none());
+        // doses before the refill don't count, a new refill resets
+        let text = "\
+1 dose compound=x mg=1 lot=a
+2 refill lot=a contents=x:5 water_ml=2
+3 dose compound=x mg=100 lot=a
+4 refill lot=a contents=x:5 water_ml=2
+5 dose compound=x mg=1 lot=a";
+        let v = vial_state(&parse(text).events, "a").unwrap();
+        assert!((v.remaining_ml() - 1.6).abs() < 1e-9);
+        // overdraw clamps at empty
+        let text = "1 refill lot=a contents=x:5 water_ml=2\n2 dose compound=x mg=100 lot=a";
+        let v = vial_state(&parse(text).events, "a").unwrap();
+        assert_eq!(v.remaining_ml(), 0.0);
     }
 
     #[test]
