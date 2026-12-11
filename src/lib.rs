@@ -5,6 +5,8 @@
 
 pub mod schedule;
 pub mod time;
+pub mod vial;
 
 pub use schedule::{Cycle, Interval, Schedule};
 pub use time::{DAY, HOUR, MINUTE, WEEK};
+pub use vial::{Compound, CompoundDose, Vial, VialError};
