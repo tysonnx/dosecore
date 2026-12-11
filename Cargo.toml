@@ -1,0 +1,15 @@
+[package]
+name = "dosecore"
+version = "0.1.0"
+edition = "2021"
+description = "offline dose tracking logic: schedules, vials, sites, level estimates, plain text log"
+license = "MIT"
+
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+
+[profile.release]
+lto = true
+codegen-units = 1
