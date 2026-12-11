@@ -6,6 +6,7 @@
 pub mod levels;
 pub mod schedule;
 pub mod sites;
+pub mod store;
 pub mod time;
 pub mod vial;
 
