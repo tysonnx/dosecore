@@ -94,14 +94,17 @@ mod tests {
     #[test]
     fn known_timestamp() {
         assert_eq!(utc(2026, 1, 1, 0, 0), 1_767_225_600);
-        assert_eq!(fmt_datetime(1_767_225_600 + 8 * HOUR, 0), "2026-01-01 08:00");
+        assert_eq!(
+            fmt_datetime(1_767_225_600 + 8 * HOUR, 0),
+            "2026-01-01 08:00"
+        );
     }
 
     #[test]
     fn weekdays() {
         assert_eq!(weekday(0, 0), 3); // thursday
         assert_eq!(weekday(utc(2026, 12, 14, 12, 0), 0), 0); // monday
-        // 23:00 utc sunday is monday in utc+2
+                                                             // 23:00 utc sunday is monday in utc+2
         let t = utc(2026, 12, 13, 23, 0);
         assert_eq!(weekday(t, 0), 6);
         assert_eq!(weekday(t, 2 * HOUR), 0);
