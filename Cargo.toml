@@ -2,6 +2,7 @@
 name = "dosecore"
 version = "0.1.0"
 edition = "2021"
+default-run = "dosecore-demo"
 description = "offline dose tracking logic: schedules, vials, sites, level estimates, plain text log"
 
 [lib]
